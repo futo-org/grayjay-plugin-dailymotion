@@ -7,7 +7,7 @@
   "sourceUrl": "https://plugins.grayjay.app/Dailymotion/DailymotionConfig.json",
   "scriptUrl": "./DailymotionScript.js",
   "repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/dailymotion",
-  "version": 41,
+  "version": 42,
   "iconUrl": "./DailymotionIcon.png",
   "id": "9c87e8db-e75d-48f4-afe5-2d203d4b95c5",
   "scriptSignature": "",
@@ -450,6 +450,11 @@
     ],
     "41": [
       "Fix: Login not completing after signing in;"
+    ],
+    "42": [
+      "Feature: Search inside a channel;",
+      "Improvement: Stay logged in after the 3-hour Dailymotion session expires, on app versions that support it;",
+      "Improvement: When the Dailymotion login can't be renewed, liked videos, favorites, recently watched, private playlists and the subscription and playlist imports show a message to log out and log in again, instead of coming back empty or failing with an HTTP error, on app versions that support it;"
     ]
   }
 }

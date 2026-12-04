@@ -5,12 +5,17 @@ const BASE_URL = 'https://www.dailymotion.com';
 // The live values are extracted from the homepage at runtime; these two hosts differ.
 const BASE_URL_API = 'https://api.dailymotion.com/v1/graphql';
 const BASE_URL_API_AUTH = 'https://graphql.api.dailymotion.com/oauth/token';
+// Issues the website's refresh tokens; must match the exchangeUrls of the credentials in the config.
+const BASE_URL_TOKEN_RENEWAL = 'https://oauth2.dailymotion.com/v2/token';
 // Search uses a dedicated endpoint (observed from browser behavior)
 // This helps avoid rate limiting on the main GraphQL API
 const BASE_URL_SEARCH_API = 'https://search.dailymotion.com';
 const BASE_URL_COMMENTS = 'https://api-2-0.spot.im/v1.0.0/conversation/read';
 const BASE_URL_COMMENTS_AUTH = 'https://api-2-0.spot.im/v1.0.0/authenticate';
 const BASE_URL_COMMENTS_THUMBNAILS = 'https://images.spot.im/image/upload';
+// The GraphQL API cannot search inside a channel; the REST Data API can.
+const BASE_URL_REST_API = 'https://api.dailymotion.com';
+const REST_VIDEO_FIELDS = 'id,title,duration,created_time,views_total,thumbnail_480_url,onair,aspect_ratio,owner.id,owner.username,owner.screenname,owner.avatar_120_url';
 const BASE_URL_VIDEO = `${BASE_URL}/video`;
 const BASE_URL_PLAYLIST = `${BASE_URL}/playlist`;
 const BASE_URL_METADATA = `${BASE_URL}/player/metadata/video`;
@@ -124,6 +129,7 @@ const DEFAULT_HEADERS = {
     'Referer': 'https://www.dailymotion.com/'
 };
 const IS_DESKTOP = bridge.buildPlatform === "desktop";
+const HAS_AUTH_RENEWAL = bridge.supportedFeatures?.includes("AuthRenewal") === true;
 // The chrome136 TLS profile gets a 403 (E005) from the HLS origin on desktop; Android is unaffected for now.
 const IMPERSONATION_TARGET = IS_DESKTOP ? 'firefox133' : 'chrome131_android';
 const IS_IMPERSONATION_AVAILABLE = (typeof httpimp !== 'undefined');
@@ -1448,6 +1454,16 @@ class PlaylistVideoPager extends VideoPager {
         return pager;
     }
 }
+class ChannelSearchPager extends VideoPager {
+    cb;
+    constructor(results, hasMore, params, cb) {
+        super(results, hasMore, { ...params });
+        this.cb = cb;
+    }
+    nextPage() {
+        return this.cb({ ...this.context, page: this.context.page + 1 });
+    }
+}
 
 // TODO: createDate requires authentication, so we fallback to deprecated createdAt for unauthenticated requests
 const toUnixTimestamp = (dateStr) => {
@@ -1514,6 +1530,23 @@ const SourceVideoToGrayjayVideo = (pluginId, sourceVideo) => {
         isShort,
     };
     return new PlatformVideo(video);
+};
+// REST ids are xids, unlike the base64 node ids of the GraphQL mappers above.
+const RestVideoToGrayjayVideo = (pluginId, restVideo) => {
+    return new PlatformVideo({
+        id: new PlatformID(PLATFORM, restVideo.id, pluginId, PLATFORM_CLAIMTYPE),
+        name: restVideo.title,
+        description: '',
+        thumbnails: new Thumbnails([new Thumbnail(restVideo.thumbnail_480_url, 0)]),
+        author: new PlatformAuthorLink(new PlatformID(PLATFORM, restVideo['owner.id'], pluginId, PLATFORM_CLAIMTYPE), restVideo['owner.screenname'], `${BASE_URL}/${restVideo['owner.username']}`, restVideo['owner.avatar_120_url']),
+        uploadDate: restVideo.created_time,
+        datetime: restVideo.created_time,
+        url: `${BASE_URL_VIDEO}/${restVideo.id}`,
+        duration: restVideo.duration,
+        viewCount: restVideo.views_total,
+        isLive: restVideo.onair,
+        isShort: restVideo.aspect_ratio != null && restVideo.aspect_ratio < 1,
+    });
 };
 const SourceCollectionToGrayjayPlaylistDetails = (pluginId, sourceCollection, contents, videoCount) => {
     return new PlatformPlaylistDetails({
@@ -1885,7 +1918,10 @@ const state = {
     visitorId: '',
     visitId: '',
     apiEndpoint: '',
-    apiAuthEndpoint: ''
+    apiAuthEndpoint: '',
+    // The login refresh token belongs to the website client, so renewal reuses its extracted credentials.
+    apiClientId: '',
+    apiClientSecret: ''
 };
 source.setSettings = function (settings) {
     _settings = settings;
@@ -1896,6 +1932,8 @@ let PLAYLISTS_PER_PAGE_OPTIONS = [];
 let CREATOR_AVATAR_HEIGHT = [];
 let THUMBNAIL_HEIGHT = [];
 let webclient;
+// Result of the last renewal this instance ran. Not saved: logging in again reloads the plugin.
+let authRenewalFailed = false;
 if (IS_IMPERSONATION_AVAILABLE) {
     const httpImpClient = httpimp.getDefaultClient(true);
     if (httpImpClient.setDefaultImpersonateTarget) {
@@ -1950,7 +1988,8 @@ source.enable = function (conf, settings, saveStateStr) {
                     .forEach((key) => {
                     state[key] = saveState[key];
                 });
-                if (!isTokenValid()) {
+                // States saved before auth renewal lack the client credentials it needs.
+                if (!isTokenValid() || !state.apiClientId) {
                     log('Token expired. Fetching a new one.');
                 }
                 else {
@@ -2010,6 +2049,8 @@ source.enable = function (conf, settings, saveStateStr) {
             throw new ScriptException('Failed to get authentication token');
         }
         state.channelsCache = {};
+        state.apiClientId = clientCredentials[0].clientId;
+        state.apiClientSecret = clientCredentials[0].secret;
         state.anonymousUserAuthorizationToken =
             anonymousUserAuthorizationToken ?? '';
         state.anonymousUserAuthorizationTokenExpirationDate =
@@ -2031,6 +2072,37 @@ source.enable = function (conf, settings, saveStateStr) {
             }
         }
     }
+};
+/**
+ * Called by the app inside bridge.renewAuth(). The app fills in the refresh_token_v2 cookie, then stores
+ * the new access token as the api.dailymotion.com Authorization header and the rotated refresh token.
+ */
+source.renewAuthentication = () => {
+    // The app runs this only after its retry delay and login checks pass, so a token request follows.
+    bridge.toast('Renewing Dailymotion login');
+    const renewed = http.renewAuth({
+        url: BASE_URL_TOKEN_RENEWAL,
+        headers: applyCommonHeaders(),
+        form: {
+            client_id: state.apiClientId,
+            client_secret: state.apiClientSecret,
+            grant_type: 'refresh_token',
+            refresh_token: '{{credential:dailymotionRefreshToken}}',
+        },
+        store: {
+            dailymotionAuthorization: {
+                fromJson: ['access_token'],
+                prefix: 'Bearer ',
+                required: true,
+                applyTo: { header: 'Authorization', domain: 'api.dailymotion.com' },
+            },
+            // Every refresh rotates the refresh token; the website also mirrors the access token into a cookie.
+            dailymotionRefreshToken: { fromJson: ['refresh_token'], required: true },
+            dailymotionAccessToken: { fromJson: ['access_token'] },
+        },
+    });
+    authRenewalFailed = !renewed;
+    return renewed;
 };
 source.getHome = function () {
     if (state.maintenanceMode) {
@@ -2160,6 +2232,16 @@ source.getChannelCapabilities = () => {
         sorts: [Type.Order.Chronological, 'Popular'],
         filters: [],
     };
+};
+source.getSearchChannelContentsCapabilities = () => {
+    return {
+        types: [Type.Feed.Mixed],
+        sorts: [Type.Order.Chronological, 'Popular'],
+        filters: [],
+    };
+};
+source.searchChannelContents = (channelUrl, query, type, order) => {
+    return getChannelSearchPager({ channelUrl, query, order, page: 1 });
 };
 //Video
 source.isContentDetailsUrl = function (url) {
@@ -2333,24 +2415,36 @@ source.getPlaylist = (url) => {
  * @throws {UnavailableException} When the playlist cannot be loaded
  */
 function getPlaylistVideosPager(xid, page, usePlatformAuth) {
-    const [error, gqlResponse] = executeGqlQuery(http, {
-        operationName: 'PLAYLIST_VIDEO_QUERY',
-        variables: {
-            xid,
-            page,
-            numberOfVideos: PLAYLIST_VIDEOS_PER_PAGE,
-            avatar_size: CREATOR_AVATAR_HEIGHT[_settings.avatarSizeOptionIndex],
-            thumbnail_resolution: THUMBNAIL_HEIGHT[_settings.thumbnailResolutionOptionIndex],
-        },
-        query: PLAYLIST_DETAILS_QUERY,
-        usePlatformAuth,
-    });
+    // Only the first page may abort the playlist. A later page failing must not
+    // discard the results the user is already looking at.
+    const endPlaylist = () => new PlaylistVideoPager([], false, { xid, page: page - 1, usePlatformAuth, collection: null }, getPlaylistVideosPager);
+    let error;
+    let gqlResponse;
+    try {
+        [error, gqlResponse] = executeGqlQuery(http, {
+            operationName: 'PLAYLIST_VIDEO_QUERY',
+            variables: {
+                xid,
+                page,
+                numberOfVideos: PLAYLIST_VIDEOS_PER_PAGE,
+                avatar_size: CREATOR_AVATAR_HEIGHT[_settings.avatarSizeOptionIndex],
+                thumbnail_resolution: THUMBNAIL_HEIGHT[_settings.thumbnailResolutionOptionIndex],
+            },
+            query: PLAYLIST_DETAILS_QUERY,
+            usePlatformAuth,
+        });
+    }
+    catch (loginError) {
+        if (page > 1 && loginError instanceof LoginRequiredException) {
+            log(`Failed to get playlist page ${page}: ${loginError.message}`);
+            return endPlaylist();
+        }
+        throw loginError;
+    }
     if (error) {
         log(`Failed to get playlist: [${error.code}] (${error.operationName}) ${error.status}`);
-        // Only the first page may abort the playlist. A later page failing must not
-        // discard the results the user is already looking at.
         if (page > 1) {
-            return new PlaylistVideoPager([], false, { xid, page: page - 1, usePlatformAuth, collection: null }, getPlaylistVideosPager);
+            return endPlaylist();
         }
         // Check if the error is a "not_found" type
         if (error.code === 'GQL_ERROR' && error.errors) {
@@ -2739,6 +2833,33 @@ function getChannelContentsPager(url, page, type, order, filters) {
     };
     return new ChannelVideoPager(videos, hasNext, params, getChannelContentsPager);
 }
+/**
+ * Searches one channel's videos through the REST Data API, ranked by relevance unless a sort is picked.
+ */
+function getChannelSearchPager(params) {
+    let sort = 'relevance';
+    if (params.order == Type.Order.Chronological) {
+        sort = 'recent';
+    }
+    else if (params.order == 'Popular') {
+        sort = 'visited';
+    }
+    const queryString = objectToUrlEncodedString({
+        search: params.query,
+        sort,
+        page: params.page,
+        limit: VIDEOS_PER_PAGE_OPTIONS[_settings.videosPerPageOptionIndex],
+        family_filter: _settings.hideSensitiveContent,
+        fields: REST_VIDEO_FIELDS,
+    });
+    const url = `${BASE_URL_REST_API}/user/${getChannelNameFromUrl(params.channelUrl)}/videos?${queryString}`;
+    const response = http.GET(url, applyCommonHeaders(), false);
+    if (!response.isOk) {
+        throw new ScriptException(`Failed to search channel [${response.code}]`);
+    }
+    const body = JSON.parse(response.body);
+    return new ChannelSearchPager(body.list.map((video) => RestVideoToGrayjayVideo(config.id, video)), body.has_more, params, getChannelSearchPager);
+}
 function getSearchPagerAll(contextQuery) {
     const context = getQuery(contextQuery);
     const variables = {
@@ -2918,7 +3039,17 @@ function executeGqlQuery(httpClient, requestOptions) {
         headersToAdd.Authorization = state.anonymousUserAuthorizationToken;
     }
     try {
-        const res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+        let res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+        // The user token lasts 3 hours and the API answers an expired one with 401.
+        if (res.code === 401 && usePlatformAuth && HAS_AUTH_RENEWAL && bridge.renewAuth()) {
+            bridge.toast('Dailymotion login renewed');
+            res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+        }
+        // bridge.renewAuth() also returns false while the app holds back a retry, so only the plugin's own
+        // failed token request means the saved login no longer works.
+        if (res.code === 401 && usePlatformAuth && authRenewalFailed) {
+            throw new LoginRequiredException('Could not renew the Dailymotion login. If this keeps happening, log out and log in again.');
+        }
         if (!res.isOk) {
             const errorInfo = {
                 code: res.code,
@@ -2961,6 +3092,9 @@ function executeGqlQuery(httpClient, requestOptions) {
         return [null, body];
     }
     catch (error) {
+        if (error instanceof LoginRequiredException) {
+            throw error;
+        }
         const errorInfo = {
             code: 'EXCEPTION',
             status: error instanceof Error ? error.message : String(error),
@@ -3055,12 +3189,24 @@ function getPages(httpClient, query, operationName, variables, usePlatformAuth, 
     let nextPage = 1;
     do {
         variables = { ...variables, page: nextPage };
-        const [error, gqlResponse] = executeGqlQuery(httpClient, {
-            operationName,
-            variables,
-            query,
-            usePlatformAuth,
-        });
+        let error;
+        let gqlResponse;
+        try {
+            [error, gqlResponse] = executeGqlQuery(httpClient, {
+                operationName,
+                variables,
+                query,
+                usePlatformAuth,
+            });
+        }
+        catch (loginError) {
+            // Same as other failures past the first page: keep what was already loaded.
+            if (nextPage > 1 && loginError instanceof LoginRequiredException) {
+                log('Failed in getPages: ' + loginError.message);
+                return all;
+            }
+            throw loginError;
+        }
         if (error) {
             log('Failed in getPages:' + error.message);
             return all; // Return what we have so far
