@@ -1450,6 +1450,8 @@ export type Channel = Node & {
    * @deprecated Use `metrics` field.
    */
   stats?: Maybe<ChannelStats>;
+  /** The community chat conversations the channel is subscribed to, across communities: the announcements conversations of the communities it owns or is an approved member of, unless it unsubscribed from them, and the conversations it subscribed to. Only accessible when acting as the channel. */
+  subscribedCommunityChatConversations?: Maybe<CommunityChatConversationConnection>;
   /** The tagline of the channel. */
   tagline?: Maybe<Scalars['String']['output']>;
   /**
@@ -1560,6 +1562,7 @@ export type ChannelFollowersArgs = {
   filter?: InputMaybe<FollowerFilter>;
   first?: InputMaybe<Scalars['Int']['input']>;
   page?: InputMaybe<Scalars['Int']['input']>;
+  sort?: InputMaybe<ChannelFollowSort>;
 };
 
 
@@ -1568,6 +1571,7 @@ export type ChannelFollowingsArgs = {
   filter?: InputMaybe<FollowingFilter>;
   first?: InputMaybe<Scalars['Int']['input']>;
   page?: InputMaybe<Scalars['Int']['input']>;
+  sort?: InputMaybe<ChannelFollowSort>;
 };
 
 
@@ -1630,6 +1634,15 @@ export type ChannelNetworkChannelsArgs = {
 export type ChannelReactionsArgs = {
   first?: InputMaybe<Scalars['Int']['input']>;
   page?: InputMaybe<Scalars['Int']['input']>;
+};
+
+
+/** A channel manages medias and collections. */
+export type ChannelSubscribedCommunityChatConversationsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  filter?: InputMaybe<SubscribedCommunityChatConversationFilter>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  orderBy?: InputMaybe<SubscribedCommunityChatConversationSort>;
 };
 
 
@@ -1851,6 +1864,14 @@ export type ChannelExternalLinksInput = {
   /** The website URL of the channel. */
   websiteURL?: InputMaybe<Scalars['String']['input']>;
 };
+
+/** The possible sort values to order the followers or followings of a channel. */
+export enum ChannelFollowSort {
+  /** Sort channels with a profile picture first, then by most recently followed. */
+  AvatarFirst = 'AVATAR_FIRST',
+  /** Sort by most recently followed. */
+  Recent = 'RECENT'
+}
 
 /** The possible values which channel media connections can be sorted by. */
 export enum ChannelMediasSort {
@@ -2132,6 +2153,8 @@ export type ChatConversationMessage = Node & {
   __typename?: 'ChatConversationMessage';
   /** The channel that posted the message. Null when the channel is no longer available. */
   author?: Maybe<Channel>;
+  /** Whether the author of the message is a member of the community. Null when unknown. */
+  authorCommunityMember?: Maybe<Scalars['Boolean']['output']>;
   /** The text of the message. Null when not available, e.g. once deleted by its author. */
   body?: Maybe<Scalars['String']['output']>;
   /** The date and time the message was created. */
@@ -2998,6 +3021,8 @@ export type Community = Node & {
   demonymPlural?: Maybe<Scalars['String']['output']>;
   /** Identifier of the community. */
   id: Scalars['ID']['output'];
+  /** The metrics of the community. */
+  metrics?: Maybe<CommunityMetrics>;
   /** The message shown to new members when they join the community. Raw text: placeholders are not resolved. Null when not set. */
   welcomeMessage?: Maybe<Scalars['String']['output']>;
 };
@@ -3209,6 +3234,12 @@ export enum CommunityChatConversationType {
   Basic = 'BASIC'
 }
 
+/** The available input fields of a community chat conversation type operator. */
+export type CommunityChatConversationTypeOperator = {
+  /** Short for equal, must match the given data exactly. */
+  eq?: InputMaybe<CommunityChatConversationType>;
+};
+
 /** The input fields to update several chat conversations on a community at once. */
 export type CommunityChatConversationUpdateBulkInput = {
   /** The ID of the community. */
@@ -3274,6 +3305,15 @@ export type CommunityEdge = {
   __typename?: 'CommunityEdge';
   /** The item at the end of the edge. */
   node?: Maybe<Community>;
+};
+
+/** The engagement metrics of a community. */
+export type CommunityEngagementMetrics = Node & {
+  __typename?: 'CommunityEngagementMetrics';
+  /** The chat conversations of the community. */
+  conversations?: Maybe<CommunityMetricConnection>;
+  /** The ID of the object. */
+  id: Scalars['ID']['output'];
 };
 
 /** The community member metric for a community. */
@@ -3431,6 +3471,44 @@ export type CommunityMembershipsUpdatePayload = {
   status?: Maybe<Status>;
 };
 
+/** The node at the end of a CommunityMetricEdge. */
+export type CommunityMetric = Metric & Node & {
+  __typename?: 'CommunityMetric';
+  /** The ID of the object. */
+  id: Scalars['ID']['output'];
+  /** The total count of the metric. A null value indicates that it is hidden or not available. */
+  total?: Maybe<Scalars['Int']['output']>;
+};
+
+/** The connection type for a CommunityMetric. */
+export type CommunityMetricConnection = {
+  __typename?: 'CommunityMetricConnection';
+  /** A list of edges. */
+  edges: Array<Maybe<CommunityMetricEdge>>;
+  /** The metadata of the connection. */
+  metadata: Metadata;
+  /** Information to aid in pagination. */
+  pageInfo: PageInfo;
+  /** The total number of items. A null value indicates that the information is unavailable for the connection. */
+  totalCount?: Maybe<Scalars['Int']['output']>;
+};
+
+/** An edge in a connection. */
+export type CommunityMetricEdge = {
+  __typename?: 'CommunityMetricEdge';
+  /** The item at the end of the edge. */
+  node?: Maybe<CommunityMetric>;
+};
+
+/** The metrics of a community. */
+export type CommunityMetrics = Node & {
+  __typename?: 'CommunityMetrics';
+  /** The engagement metrics. */
+  engagement?: Maybe<CommunityEngagementMetrics>;
+  /** The ID of the object. */
+  id: Scalars['ID']['output'];
+};
+
 /** Types that can be a Component. */
 export type Component = Channel | Collection | Live | Poll | Reaction | ReactionVideo | Topic | Video;
 
@@ -3514,6 +3592,8 @@ export type Conversation = Node & {
   dailymotionAd?: Maybe<DailymotionAd>;
   /** The ID of the object. */
   id: Scalars['ID']['output'];
+  /** The social ad of the conversation, when the conversation is an ad inserted in the feed. Its `story` is then null. */
+  infeedAd?: Maybe<InfeedAd>;
   /** The interactions on the conversation. */
   interactions?: Maybe<InteractionConnection>;
   /** The story that started a conversation. */
@@ -3552,8 +3632,12 @@ export type ConversationContext = {
   actionGesture?: InputMaybe<ActionGesture>;
   /** When provided, is used instead of the request-derived device in recommender params for recommendation targeting. */
   device?: InputMaybe<ConversationContextDevice>;
+  /** Whether the user may see the in-feed ads of the personalized feed. Ignored by the other feeds. */
+  infeedAds?: InputMaybe<Scalars['Boolean']['input']>;
   /** Indicate whether the user wants to opt out of personalized content. Defaults to true. */
   personalizationOptOut?: InputMaybe<Scalars['Boolean']['input']>;
+  /** The privacy signals of the user's consent management platform (CMP), for the in-feed ads of the personalized feed. Ignored by the other feeds. */
+  privacy?: InputMaybe<PrivacyContext>;
   /** The ID generated by the player (each time it loads a recording). */
   viewId?: InputMaybe<Scalars['String']['input']>;
   /** The conversation context of the viewer. */
@@ -3671,6 +3755,15 @@ export type CornerVideosArgs = {
   subcategory?: InputMaybe<Scalars['String']['input']>;
 };
 
+/** The version of a Corner page in another language. */
+export type CornerAlternate = {
+  __typename?: 'CornerAlternate';
+  /** The language of the version. */
+  lang: Scalars['String']['output'];
+  /** The slug of the subcategory in that language, null for the hub page. */
+  slug?: Maybe<Scalars['String']['output']>;
+};
+
 /** What a Corner page displays, as published by the recommender. */
 export type CornerConfig = {
   __typename?: 'CornerConfig';
@@ -3680,6 +3773,15 @@ export type CornerConfig = {
   root: CornerRootPage;
   /** The subcategories, in the order to display them. */
   subcategories?: Maybe<Array<CornerSubcategory>>;
+};
+
+/** The copy of a Corner call to action. */
+export type CornerCta = {
+  __typename?: 'CornerCta';
+  /** The line under the headline. */
+  subtitle: Scalars['String']['output'];
+  /** The headline. */
+  title: Scalars['String']['output'];
 };
 
 /** A question and its answer. */
@@ -3733,6 +3835,8 @@ export type CornerLabels = {
 /** The page of a Corner hub, without any subcategory. */
 export type CornerRootPage = {
   __typename?: 'CornerRootPage';
+  /** The other languages this page exists in. */
+  alternates?: Maybe<Array<CornerAlternate>>;
   /** The frequently asked questions of the page. */
   faq?: Maybe<Array<CornerFaqItem>>;
   /** The introduction of the page. */
@@ -3755,6 +3859,8 @@ export type CornerSeo = {
 /** A subcategory of a Corner hub. */
 export type CornerSubcategory = {
   __typename?: 'CornerSubcategory';
+  /** The other languages this page exists in. */
+  alternates?: Maybe<Array<CornerAlternate>>;
   /** The frequently asked questions of the page. */
   faq?: Maybe<Array<CornerFaqItem>>;
   /** The introduction of the page. */
@@ -3769,6 +3875,28 @@ export type CornerSubcategory = {
   slug: Scalars['String']['output'];
   /** The kind of subcategory (permanent). */
   type?: Maybe<Scalars['String']['output']>;
+};
+
+/** A Corner of a language. */
+export type CornerSummary = {
+  __typename?: 'CornerSummary';
+  /** The Corner hub. */
+  corner: Scalars['String']['output'];
+  /** The display name of the hub. */
+  name: Scalars['String']['output'];
+};
+
+/** The Corner a video belongs to. */
+export type CornerVideo = {
+  __typename?: 'CornerVideo';
+  /** The Corner hub. */
+  corner: Scalars['String']['output'];
+  /** The call to action to the Corner. */
+  cta?: Maybe<CornerCta>;
+  /** The display name of the hub. */
+  name?: Maybe<Scalars['String']['output']>;
+  /** The subcategory of the video, if any. */
+  subcategory?: Maybe<Scalars['String']['output']>;
 };
 
 /** Information about a country. */
@@ -5460,6 +5588,15 @@ export type Image = Node & {
   width?: Maybe<Scalars['Int']['output']>;
 };
 
+/** A social ad shown between the videos of a feed. */
+export type InfeedAd = {
+  __typename?: 'InfeedAd';
+  /** The ID of the ad, as chosen by the ad pressure service. */
+  adId: Scalars['String']['output'];
+  /** The VAST XML document of the ad, to give to the video player. */
+  vast: Scalars['String']['output'];
+};
+
 /** The notification settings on insights to receive. */
 export type InsightNotificationSettings = Node & {
   __typename?: 'InsightNotificationSettings';
@@ -6809,7 +6946,10 @@ export type Mutation = {
   notificationFollowedChannelUpdate?: Maybe<NotificationFollowedChannelUpdatePayload>;
   /** Manage poll answer for the connected user. */
   pollAnswer?: Maybe<PollAnswerPayload>;
-  /** Create the default chat conversations on a community you own or are an approved member of. A community is only prepared once, while it has no conversation. */
+  /**
+   * Create the default chat conversations on a community you own or are an approved member of. A community is only prepared once, while it has no conversation.
+   * @deprecated No longer supported.
+   */
   prepareCommunityChatConversations?: Maybe<CommunityChatConversationsPayload>;
   /** Rate a recommendation. */
   rateRecommendation?: Maybe<RateRecommendationPayload>;
@@ -7736,6 +7876,10 @@ export type Neon = Node & {
   android?: Maybe<Android>;
   /** A Corner page, for a given hub and language. */
   corner?: Maybe<Corner>;
+  /** The Corner a video belongs to. */
+  cornerVideo?: Maybe<CornerVideo>;
+  /** The live Corners of a language, in display order. */
+  corners?: Maybe<Array<CornerSummary>>;
   /** The ID of the object. */
   id: Scalars['ID']['output'];
   ios?: Maybe<Ios>;
@@ -7756,6 +7900,19 @@ export type NeonAndroidArgs = {
 /** The neon object represents the view of NEON apps. */
 export type NeonCornerArgs = {
   corner: Scalars['String']['input'];
+  lang: Scalars['String']['input'];
+};
+
+
+/** The neon object represents the view of NEON apps. */
+export type NeonCornerVideoArgs = {
+  lang: Scalars['String']['input'];
+  xid: Scalars['String']['input'];
+};
+
+
+/** The neon object represents the view of NEON apps. */
+export type NeonCornersArgs = {
   lang: Scalars['String']['input'];
 };
 
@@ -8937,6 +9094,18 @@ export enum PreStatementStatus {
   Sent = 'SENT'
 }
 
+/** The privacy signals read from the consent management platform (CMP) in the client, passed as is. Send them as query variables, never inline in the query: the variables are redacted from the logs, the query text is not. */
+export type PrivacyContext = {
+  /** Whether GDPR applies to the user (`gdprApplies` of `__tcfapi`). Null when the CMP can't tell. */
+  gdprApplies?: InputMaybe<Scalars['Boolean']['input']>;
+  /** The GPP string (`gppString` of `__gpp`). */
+  gpp?: InputMaybe<Scalars['String']['input']>;
+  /** The GPP section ids that apply (`applicableSections` of `__gpp`), as is, including -1 and 0. */
+  gppSid?: InputMaybe<Array<Scalars['Int']['input']>>;
+  /** The TCF consent string (`tcString` of `__tcfapi`). */
+  tcfConsent?: InputMaybe<Scalars['String']['input']>;
+};
+
 /** Product updates notification settings. */
 export type ProductUpdates = Node & {
   __typename?: 'ProductUpdates';
@@ -9152,6 +9321,8 @@ export type Query = {
   search?: Maybe<Search>;
   /** The stitches for a given video. */
   stitches?: Maybe<VideoConnection>;
+  /** The community chat conversations the viewer's channel is subscribed to, across communities: the announcements conversations of the communities it owns or is an approved member of, unless it unsubscribed from them, and the conversations it subscribed to. */
+  subscribedCommunityChatConversations?: Maybe<CommunityChatConversationConnection>;
   /**
    * The list of countries that are supported.
    * @deprecated Use `localization.supportedCountries`.
@@ -9432,6 +9603,15 @@ export type QueryStitchesArgs = {
   first?: InputMaybe<Scalars['Int']['input']>;
   page?: InputMaybe<Scalars['Int']['input']>;
   videoId: Scalars['ID']['input'];
+};
+
+
+/** The query root of Dailymotion's GraphQL API. */
+export type QuerySubscribedCommunityChatConversationsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  filter?: InputMaybe<SubscribedCommunityChatConversationFilter>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  orderBy?: InputMaybe<SubscribedCommunityChatConversationSort>;
 };
 
 
@@ -11340,6 +11520,20 @@ export type SubmitOnboardingCategoryChoicePayload = {
   __typename?: 'SubmitOnboardingCategoryChoicePayload';
   /** The status of the mutation. */
   status?: Maybe<Status>;
+};
+
+/** The available input fields of a filter on the community chat conversations a channel is subscribed to. */
+export type SubscribedCommunityChatConversationFilter = {
+  /** Filter conversations by type. */
+  type?: InputMaybe<CommunityChatConversationTypeOperator>;
+};
+
+/** The possible orderings of the community chat conversations a channel is subscribed to. Only one field can be set. */
+export type SubscribedCommunityChatConversationSort = {
+  /** Sort by when the conversation was created. */
+  createDate?: InputMaybe<OrderDirection>;
+  /** Sort by when the last approved message was created. Conversations without approved messages are sorted as the oldest. */
+  lastMessageDate?: InputMaybe<OrderDirection>;
 };
 
 /** Information about the subtitle of a media. */
@@ -13686,6 +13880,13 @@ export type VideoFilter = {
   audience?: InputMaybe<AudienceGuideOperator>;
   /** Filter videos by categoryId. */
   categoryId?: InputMaybe<IdOperator>;
+  /**
+   *
+   *   Filter videos flagged as Day One originals. Only `eq: true` is supported,
+   *   and only on `Query.videos`.
+   *
+   */
+  isDayOneOriginal?: InputMaybe<BooleanOperator>;
   /** Filter videos by visibility. */
   visibility?: InputMaybe<VisibilityOperator>;
 };
