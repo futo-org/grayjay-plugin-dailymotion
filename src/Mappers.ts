@@ -10,6 +10,7 @@ import {
 import {
   DailymotionStreamingContent,
   IDailymotionSubtitle,
+  IRestVideo,
 } from '../types/types';
 
 import {
@@ -133,6 +134,32 @@ export const SourceVideoToGrayjayVideo = (
   };
 
   return new PlatformVideo(video);
+};
+
+// REST ids are xids, unlike the base64 node ids of the GraphQL mappers above.
+export const RestVideoToGrayjayVideo = (
+  pluginId: string,
+  restVideo: IRestVideo,
+): PlatformVideo => {
+  return new PlatformVideo({
+    id: new PlatformID(PLATFORM, restVideo.id, pluginId, PLATFORM_CLAIMTYPE),
+    name: restVideo.title,
+    description: '',
+    thumbnails: new Thumbnails([new Thumbnail(restVideo.thumbnail_480_url, 0)]),
+    author: new PlatformAuthorLink(
+      new PlatformID(PLATFORM, restVideo['owner.id'], pluginId, PLATFORM_CLAIMTYPE),
+      restVideo['owner.screenname'],
+      `${BASE_URL}/${restVideo['owner.username']}`,
+      restVideo['owner.avatar_120_url'],
+    ),
+    uploadDate: restVideo.created_time,
+    datetime: restVideo.created_time,
+    url: `${BASE_URL_VIDEO}/${restVideo.id}`,
+    duration: restVideo.duration,
+    viewCount: restVideo.views_total,
+    isLive: restVideo.onair,
+    isShort: restVideo.aspect_ratio != null && restVideo.aspect_ratio < 1,
+  });
 };
 
 export const SourceCollectionToGrayjayPlaylistDetails = (

@@ -44,6 +44,8 @@ import {
   IMPERSONATION_TARGET,
   HAS_AUTH_RENEWAL,
   BASE_URL_TOKEN_RENEWAL,
+  BASE_URL_REST_API,
+  REST_VIDEO_FIELDS,
 } from './constants';
 
 import {
@@ -73,7 +75,8 @@ import {
   getQuery,
   generateUUIDv4,
   applyCommonHeaders,
-  notifyMaintenanceMode
+  notifyMaintenanceMode,
+  objectToUrlEncodedString,
 } from './util';
 
 import {
@@ -99,6 +102,7 @@ import {
   SearchPlaylistPager,
   ChannelPlaylistPager,
   PlaylistVideoPager,
+  ChannelSearchPager,
 } from './Pagers';
 
 import {
@@ -108,11 +112,13 @@ import {
   SourceVideoToGrayjayVideo,
   SourceVideoToPlatformVideoDetailsDef,
   SourceChaptersToGrayjayChapters,
+  RestVideoToGrayjayVideo,
 } from './Mappers';
 
 import {
   IDailymotionPluginSettings,
   IPlatformSystemPlaylist,
+  IRestVideoList,
 } from '../types/types';
 import {
   extractApiEndpoint,
@@ -514,6 +520,18 @@ source.getChannelCapabilities = (): ResultCapabilities => {
     sorts: [Type.Order.Chronological, 'Popular'],
     filters: [],
   };
+};
+
+source.getSearchChannelContentsCapabilities = (): ResultCapabilities => {
+  return {
+    types: [Type.Feed.Mixed],
+    sorts: [Type.Order.Chronological, 'Popular'],
+    filters: [],
+  };
+};
+
+source.searchChannelContents = (channelUrl: string, query: string, type: string, order: string) => {
+  return getChannelSearchPager({ channelUrl, query, order, page: 1 });
 };
 
 //Video
@@ -1346,6 +1364,44 @@ function getChannelContentsPager(url, page, type, order, filters) {
     hasNext,
     params,
     getChannelContentsPager,
+  );
+}
+
+/**
+ * Searches one channel's videos through the REST Data API, ranked by relevance unless a sort is picked.
+ */
+function getChannelSearchPager(params: { channelUrl: string; query: string; order: string; page: number }): ChannelSearchPager {
+  let sort = 'relevance';
+
+  if (params.order == Type.Order.Chronological) {
+    sort = 'recent';
+  } else if (params.order == 'Popular') {
+    sort = 'visited';
+  }
+
+  const queryString = objectToUrlEncodedString({
+    search: params.query,
+    sort,
+    page: params.page,
+    limit: VIDEOS_PER_PAGE_OPTIONS[_settings.videosPerPageOptionIndex],
+    family_filter: _settings.hideSensitiveContent,
+    fields: REST_VIDEO_FIELDS,
+  });
+
+  const url = `${BASE_URL_REST_API}/user/${getChannelNameFromUrl(params.channelUrl)}/videos?${queryString}`;
+  const response = http.GET(url, applyCommonHeaders(), false);
+
+  if (!response.isOk) {
+    throw new ScriptException(`Failed to search channel [${response.code}]`);
+  }
+
+  const body: IRestVideoList = JSON.parse(response.body);
+
+  return new ChannelSearchPager(
+    body.list.map((video) => RestVideoToGrayjayVideo(config.id, video)),
+    body.has_more,
+    params,
+    getChannelSearchPager,
   );
 }
 

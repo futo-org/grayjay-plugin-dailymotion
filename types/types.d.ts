@@ -31,4 +31,26 @@ type AnonymousUserAuthorization = {
   anonymousUserAuthorizationToken?: string,
   anonymousUserAuthorizationTokenExpirationDate?: number,
   isValid: boolean
-} 
+}
+
+// Item of the REST Data API `/user/<name>/videos` list, requested with REST_VIDEO_FIELDS.
+interface IRestVideo {
+  id: string;
+  title: string;
+  duration: number;
+  created_time: number;
+  views_total: number;
+  thumbnail_480_url: string;
+  onair: boolean;
+  aspect_ratio: number | null;
+  'owner.id': string;
+  'owner.username': string;
+  'owner.screenname': string;
+  'owner.avatar_120_url': string;
+}
+
+interface IRestVideoList {
+  page: number;
+  has_more: boolean;
+  list: IRestVideo[];
+}

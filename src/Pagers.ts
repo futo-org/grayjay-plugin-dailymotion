@@ -144,3 +144,20 @@ export class PlaylistVideoPager extends VideoPager {
     return pager;
   }
 }
+
+export class ChannelSearchPager extends VideoPager {
+  cb: Function;
+  constructor(
+    results: PlatformVideo[],
+    hasMore: boolean,
+    params: { channelUrl: string; query: string; order: string; page: number },
+    cb: Function,
+  ) {
+    super(results, hasMore, { ...params });
+    this.cb = cb;
+  }
+
+  nextPage() {
+    return this.cb({ ...this.context, page: this.context.page + 1 });
+  }
+}

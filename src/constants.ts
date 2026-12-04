@@ -23,6 +23,12 @@ export const BASE_URL_COMMENTS_AUTH =
 export const BASE_URL_COMMENTS_THUMBNAILS =
   'https://images.spot.im/image/upload';
 
+// The GraphQL API cannot search inside a channel; the REST Data API can.
+export const BASE_URL_REST_API = 'https://api.dailymotion.com';
+
+export const REST_VIDEO_FIELDS =
+  'id,title,duration,created_time,views_total,thumbnail_480_url,onair,aspect_ratio,owner.id,owner.username,owner.screenname,owner.avatar_120_url';
+
 export const BASE_URL_VIDEO = `${BASE_URL}/video`;
 
 export const BASE_URL_PLAYLIST = `${BASE_URL}/playlist`;
