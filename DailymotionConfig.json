@@ -35,9 +35,36 @@
       ]
     },
     "cookiesToFind": [
-      "access_token_v2"
+      "access_token_v2",
+      "refresh_token_v2"
     ],
-    "userAgent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36"
+    "userAgent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36",
+    "credentials": {
+      "dailymotionRefreshToken": {
+        "kind": "cookie",
+        "domain": ".dailymotion.com",
+        "name": "refresh_token_v2",
+        "exchangeUrls": [
+          "https://oauth2.dailymotion.com/v2/token"
+        ]
+      },
+      "dailymotionAccessToken": {
+        "kind": "cookie",
+        "domain": ".dailymotion.com",
+        "name": "access_token_v2",
+        "exchangeUrls": [
+          "https://oauth2.dailymotion.com/v2/token"
+        ]
+      },
+      "dailymotionAuthorization": {
+        "kind": "header",
+        "domain": "api.dailymotion.com",
+        "name": "Authorization",
+        "exchangeUrls": [
+          "https://oauth2.dailymotion.com/v2/token"
+        ]
+      }
+    }
   },
   "supportedClaimTypes": [
     27

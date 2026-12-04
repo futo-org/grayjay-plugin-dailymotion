@@ -7,6 +7,9 @@ export const BASE_URL_API = 'https://api.dailymotion.com/v1/graphql';
 export const BASE_URL_API_AUTH =
   'https://graphql.api.dailymotion.com/oauth/token';
 
+// Issues the website's refresh tokens; must match the exchangeUrls of the credentials in the config.
+export const BASE_URL_TOKEN_RENEWAL = 'https://oauth2.dailymotion.com/v2/token';
+
 // Search uses a dedicated endpoint (observed from browser behavior)
 // This helps avoid rate limiting on the main GraphQL API
 export const BASE_URL_SEARCH_API = 'https://search.dailymotion.com';
@@ -174,6 +177,8 @@ export const DEFAULT_HEADERS:Record<string, string> = {
 };
 
 export const IS_DESKTOP = bridge.buildPlatform === "desktop";
+
+export const HAS_AUTH_RENEWAL = bridge.supportedFeatures?.includes("AuthRenewal") === true;
 
 // The chrome136 TLS profile gets a 403 (E005) from the HLS origin on desktop; Android is unaffected for now.
 export const IMPERSONATION_TARGET = IS_DESKTOP ? 'firefox133' : 'chrome131_android';

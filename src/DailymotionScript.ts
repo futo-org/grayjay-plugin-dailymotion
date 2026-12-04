@@ -10,7 +10,10 @@ const state = {
   visitorId: '',
   visitId: '',
   apiEndpoint: '',
-  apiAuthEndpoint: ''
+  apiAuthEndpoint: '',
+  // The login refresh token belongs to the website client, so renewal reuses its extracted credentials.
+  apiClientId: '',
+  apiClientSecret: ''
 };
 
 import {
@@ -39,6 +42,8 @@ import {
   FALLBACK_SPOT_ID,
   IS_IMPERSONATION_AVAILABLE,
   IMPERSONATION_TARGET,
+  HAS_AUTH_RENEWAL,
+  BASE_URL_TOKEN_RENEWAL,
 } from './constants';
 
 import {
@@ -128,6 +133,9 @@ let THUMBNAIL_HEIGHT: string[] = [];
 
 let webclient;
 
+// Result of the last renewal this instance ran. Not saved: logging in again reloads the plugin.
+let authRenewalFailed = false;
+
 if (IS_IMPERSONATION_AVAILABLE) {
     
     const httpImpClient = httpimp.getDefaultClient(true);
@@ -198,7 +206,8 @@ source.enable = function (conf, settings, saveStateStr) {
             state[key] = saveState[key];
           });
 
-        if (!isTokenValid()) {
+        // States saved before auth renewal lack the client credentials it needs.
+        if (!isTokenValid() || !state.apiClientId) {
           log('Token expired. Fetching a new one.');
         } else {
           didSaveState = true;
@@ -272,6 +281,9 @@ source.enable = function (conf, settings, saveStateStr) {
 
     state.channelsCache = {};
 
+    state.apiClientId = clientCredentials[0].clientId;
+    state.apiClientSecret = clientCredentials[0].secret;
+
     state.anonymousUserAuthorizationToken =
       anonymousUserAuthorizationToken ?? '';
     state.anonymousUserAuthorizationTokenExpirationDate =
@@ -300,6 +312,38 @@ source.enable = function (conf, settings, saveStateStr) {
       }
     }
   }
+};
+
+/**
+ * Called by the app inside bridge.renewAuth(). The app fills in the refresh_token_v2 cookie, then stores
+ * the new access token as the api.dailymotion.com Authorization header and the rotated refresh token.
+ */
+source.renewAuthentication = () => {
+  // The app runs this only after its retry delay and login checks pass, so a token request follows.
+  bridge.toast('Renewing Dailymotion login');
+  const renewed = http.renewAuth({
+    url: BASE_URL_TOKEN_RENEWAL,
+    headers: applyCommonHeaders(),
+    form: {
+      client_id: state.apiClientId,
+      client_secret: state.apiClientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: '{{credential:dailymotionRefreshToken}}',
+    },
+    store: {
+      dailymotionAuthorization: {
+        fromJson: ['access_token'],
+        prefix: 'Bearer ',
+        required: true,
+        applyTo: { header: 'Authorization', domain: 'api.dailymotion.com' },
+      },
+      // Every refresh rotates the refresh token; the website also mirrors the access token into a cookie.
+      dailymotionRefreshToken: { fromJson: ['refresh_token'], required: true },
+      dailymotionAccessToken: { fromJson: ['access_token'] },
+    },
+  });
+  authRenewalFailed = !renewed;
+  return renewed;
 };
 
 source.getHome = function () {
@@ -742,32 +786,45 @@ function getPlaylistVideosPager(
   page: number,
   usePlatformAuth: boolean,
 ): PlaylistVideoPager {
-  const [error, gqlResponse] = executeGqlQuery(http, {
-    operationName: 'PLAYLIST_VIDEO_QUERY',
-    variables: {
-      xid,
-      page,
-      numberOfVideos: PLAYLIST_VIDEOS_PER_PAGE,
-      avatar_size: CREATOR_AVATAR_HEIGHT[_settings.avatarSizeOptionIndex],
-      thumbnail_resolution:
-        THUMBNAIL_HEIGHT[_settings.thumbnailResolutionOptionIndex],
-    },
-    query: PLAYLIST_DETAILS_QUERY,
-    usePlatformAuth,
-  });
+  // Only the first page may abort the playlist. A later page failing must not
+  // discard the results the user is already looking at.
+  const endPlaylist = () =>
+    new PlaylistVideoPager(
+      [],
+      false,
+      { xid, page: page - 1, usePlatformAuth, collection: null },
+      getPlaylistVideosPager,
+    );
+
+  let error;
+  let gqlResponse;
+  try {
+    [error, gqlResponse] = executeGqlQuery(http, {
+      operationName: 'PLAYLIST_VIDEO_QUERY',
+      variables: {
+        xid,
+        page,
+        numberOfVideos: PLAYLIST_VIDEOS_PER_PAGE,
+        avatar_size: CREATOR_AVATAR_HEIGHT[_settings.avatarSizeOptionIndex],
+        thumbnail_resolution:
+          THUMBNAIL_HEIGHT[_settings.thumbnailResolutionOptionIndex],
+      },
+      query: PLAYLIST_DETAILS_QUERY,
+      usePlatformAuth,
+    });
+  } catch (loginError) {
+    if (page > 1 && loginError instanceof LoginRequiredException) {
+      log(`Failed to get playlist page ${page}: ${loginError.message}`);
+      return endPlaylist();
+    }
+    throw loginError;
+  }
 
   if (error) {
     log(`Failed to get playlist: [${error.code}] (${error.operationName}) ${error.status}`);
 
-    // Only the first page may abort the playlist. A later page failing must not
-    // discard the results the user is already looking at.
     if (page > 1) {
-      return new PlaylistVideoPager(
-        [],
-        false,
-        { xid, page: page - 1, usePlatformAuth, collection: null },
-        getPlaylistVideosPager,
-      );
+      return endPlaylist();
     }
 
     // Check if the error is a "not_found" type
@@ -1559,7 +1616,18 @@ function executeGqlQuery(httpClient, requestOptions) {
   }
 
   try {
-    const res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+    let res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+    // The user token lasts 3 hours and the API answers an expired one with 401.
+    if (res.code === 401 && usePlatformAuth && HAS_AUTH_RENEWAL && bridge.renewAuth()) {
+      bridge.toast('Dailymotion login renewed');
+      res = httpClient.POST(state.apiEndpoint || BASE_URL_API, gql, headersToAdd, usePlatformAuth);
+    }
+
+    // bridge.renewAuth() also returns false while the app holds back a retry, so only the plugin's own
+    // failed token request means the saved login no longer works.
+    if (res.code === 401 && usePlatformAuth && authRenewalFailed) {
+      throw new LoginRequiredException('Could not renew the Dailymotion login. If this keeps happening, log out and log in again.');
+    }
 
     if (!res.isOk) {
       const errorInfo = {
@@ -1608,6 +1676,10 @@ function executeGqlQuery(httpClient, requestOptions) {
 
     return [null, body];
   } catch (error) {
+    if (error instanceof LoginRequiredException) {
+      throw error;
+    }
+
     const errorInfo = {
       code: 'EXCEPTION',
       status: error instanceof Error ? error.message : String(error),
@@ -1732,12 +1804,23 @@ function getPages<TI, TO>(
   do {
     variables = { ...variables, page: nextPage };
 
-    const [error, gqlResponse] = executeGqlQuery(httpClient, {
-      operationName,
-      variables,
-      query,
-      usePlatformAuth,
-    });
+    let error;
+    let gqlResponse;
+    try {
+      [error, gqlResponse] = executeGqlQuery(httpClient, {
+        operationName,
+        variables,
+        query,
+        usePlatformAuth,
+      });
+    } catch (loginError) {
+      // Same as other failures past the first page: keep what was already loaded.
+      if (nextPage > 1 && loginError instanceof LoginRequiredException) {
+        log('Failed in getPages: ' + loginError.message);
+        return all;
+      }
+      throw loginError;
+    }
 
     if (error) {
       log('Failed in getPages:' + error.message);
