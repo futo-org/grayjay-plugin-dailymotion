@@ -1153,6 +1153,8 @@ interface Source {
 
   // Optional
   getUserSubscriptions?(): string[];
+
+  renewAuthentication?(): boolean;
   getUserPlaylists?(): string[];
 
   // Optional
@@ -1401,6 +1403,12 @@ let bridge = {
   isLoggedIn: function (): boolean {},
 
   /**
+   * Runs source.renewAuthentication on apps that support auth renewal.
+   * @return {Boolean} true when the app stored new credentials
+   **/
+  renewAuth: function (): boolean {},
+
+  /**
    * @param {String} str
    * @return {Unit}
    **/
@@ -1418,7 +1426,9 @@ let bridge = {
    **/
   toast: function (str: string): Unit {},
 
-  buildPlatform: string
+  buildPlatform: string,
+
+  supportedFeatures: undefined as string[] | undefined
 };
 
 //Package Http (variable: http)
@@ -1449,6 +1459,12 @@ interface IHttp {
     headers: Map<string, string>,
     useAuth: boolean,
   ): BridgeHttpResponse;
+
+  /**
+   * Sends a credential exchange the app fills in and stores; the script never sees the credentials.
+   * @return {Boolean} true when the app stored new credentials
+   **/
+  renewAuth(options: object): boolean;
 
   /**
    * @return {BatchBuilder}
