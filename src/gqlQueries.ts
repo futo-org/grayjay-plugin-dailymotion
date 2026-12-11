@@ -238,7 +238,6 @@ fragment VIDEO_BASE_FRAGMENT on Video {
 	id
 	xid
 	title
-	createDate
 	createdAt
 	metrics {
 		engagement {
@@ -361,13 +360,6 @@ query SEARCH_QUERY(
 						url
 					}
 					description
-					metrics {
-						engagement {
-							audience {
-								totalCount
-							}
-						}
-					}
 					audienceCount
 					isOnAir
 					creator {

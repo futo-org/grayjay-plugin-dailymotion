@@ -12,7 +12,7 @@ export const BASE_URL_TOKEN_RENEWAL = 'https://oauth2.dailymotion.com/v2/token';
 
 // Search uses a dedicated endpoint (observed from browser behavior)
 // This helps avoid rate limiting on the main GraphQL API
-export const BASE_URL_SEARCH_API = 'https://search.dailymotion.com';
+export const BASE_URL_SEARCH_API = 'https://search.dailymotion.com/v1';
 
 export const BASE_URL_COMMENTS =
   'https://api-2-0.spot.im/v1.0.0/conversation/read';

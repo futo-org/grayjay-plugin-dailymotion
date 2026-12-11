@@ -1102,7 +1102,7 @@ function searchPlaylists(contextQuery) {
   };
 
   // Use dedicated search endpoint to avoid rate limiting
-  const [error, gqlResponse] = executeSearchQuery(http, {
+  const [error, gqlResponse] = executeSearchQuery(webclient, {
     operationName: 'SEARCH_QUERY',
     variables: variables,
     query: SEARCH_QUERY,
@@ -1425,7 +1425,7 @@ function getSearchPagerAll(contextQuery): VideoPager {
   };
 
   // Use dedicated search endpoint to avoid rate limiting
-  const [error, gqlResponse] = executeSearchQuery(http, {
+  const [error, gqlResponse] = executeSearchQuery(webclient, {
     operationName: 'SEARCH_QUERY',
     variables: variables,
     query: SEARCH_QUERY,
@@ -1550,7 +1550,7 @@ function getSavedVideo(url, usePlatformAuth = false) {
 
 function getSearchChannelPager(context) {
   // Use dedicated search endpoint to avoid rate limiting
-  const [error, searchResponse] = executeSearchQuery(http, {
+  const [error, searchResponse] = executeSearchQuery(webclient, {
     operationName: 'SEARCH_QUERY',
     variables: {
       query: context.q,
@@ -1758,6 +1758,8 @@ function executeSearchQuery(httpClient, requestOptions) {
   headersToAdd['X-DM-Visit-Id'] = state.visitId || Date.now().toString();
   headersToAdd['X-DM-Visitor-Id'] = state.visitorId || generateUUIDv4();
   headersToAdd['X-DM-Neon-SSR'] = '0';
+  // Search only answers on the new GraphQL backend, which this header selects.
+  headersToAdd['X-DM-AppInfo-Id'] = 'com.dailymotion.neon';
 
   const gql = JSON.stringify({
     operationName: requestOptions.operationName,
@@ -1775,6 +1777,7 @@ function executeSearchQuery(httpClient, requestOptions) {
   }
 
   try {
+    // Without a browser TLS fingerprint (webclient) search answers with the same placeholder videos for any query.
     const res = httpClient.POST(BASE_URL_SEARCH_API, gql, headersToAdd, usePlatformAuth);
 
     if (!res.isOk) {
