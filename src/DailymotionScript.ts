@@ -439,7 +439,7 @@ source.getChannel = function (url) {
     const [error1, channelDetails1] = executeGqlQuery(http, gqlParams);
 
     if (error1) {
-      log(`Failed to get channel: [${error1.code}] (${error1.operationName})`);
+      log(`Failed to get channel: [${error1.code}] (${error1.operationName}) ${error1.status}`);
  
       if(error1.code === 'GQL_ERROR') {
         const [err] = error1.errors;
@@ -450,7 +450,7 @@ source.getChannel = function (url) {
           const [error2, channelDetails2] = executeGqlQuery(http, gqlParams);
 
           if (error2) {
-            log(`Failed to get channel: [${error2.code}] (${error2.operationName})`);
+            log(`Failed to get channel: [${error2.code}] (${error2.operationName}) ${error2.status}`);
             throw new ScriptException('Failed to get channel');
           }
 
@@ -479,7 +479,7 @@ source.getChannel = function (url) {
     return state.channelsCache[url];
   } catch (error) {
     log('Failed to get channel:' + error);
-    return null;
+    throw error;
   }
 };
 
@@ -506,12 +506,7 @@ source.getChannelContents = function (url, type, order, filters) {
 };
 
 source.getChannelPlaylists = (url): SearchPlaylistPager => {
-  try {
-    return getChannelPlaylists(url, 1);
-  } catch (error) {
-    log('Failed to get channel playlists:' + error);
-    return new ChannelPlaylistPager([]);
-  }
+  return getChannelPlaylists(url, 1);
 };
 
 source.getChannelCapabilities = (): ResultCapabilities => {
@@ -943,8 +938,7 @@ source.getUserPlaylists = (): string[] => {
   });
 
   if (error) {
-    log(`Failed to get user playlists: [${error.code}]} (${error.operationName})`);
-    return [];
+    throwQueryError(error, 'Failed to get user playlists');
   }
 
   const userName = (gqlResponse?.data?.me?.channel as Channel)?.name;
@@ -1060,8 +1054,7 @@ function getPlaylistsByUsername(
   });
 
   if (error) {
-    log('Failed to get playlists by username:' + error.message);
-    return [];
+    throwQueryError(error, 'Failed to get user playlists');
   }
 
   const playlists: string[] = (collections.data.channel as Maybe<Channel>)?.collections?.edges?.map(
@@ -1110,8 +1103,7 @@ function searchPlaylists(contextQuery) {
   });
 
   if (error) {
-    log('Failed to search playlists:' + error.message);
-    return new PlaylistPager([]);
+    throwSearchError(error);
   }
 
   const playlistConnection = gqlResponse?.data?.search
@@ -1169,29 +1161,19 @@ function getHomePager(params, page) {
     'X-DM-Preferred-Country': getPreferredCountry(_settings?.preferredCountryOptionIndex),
   });
 
-  let obj;
+  const [error, obj] = executeGqlQuery(http, {
+    operationName: 'SEACH_DISCOVERY_QUERY',
+    variables: {
+      avatar_size: CREATOR_AVATAR_HEIGHT[_settings?.avatarSizeOptionIndex ?? 0] ?? 'SQUARE_720',
+      thumbnail_resolution:
+        THUMBNAIL_HEIGHT[_settings?.thumbnailResolutionOptionIndex ?? 0] ?? 'THUMBNAIL_720',
+    },
+    query: SEACH_DISCOVERY_QUERY,
+    headers: headersToAdd,
+  });
 
-  try {
-    const [error, response] = executeGqlQuery(http, {
-      operationName: 'SEACH_DISCOVERY_QUERY',
-      variables: {
-        avatar_size: CREATOR_AVATAR_HEIGHT[_settings?.avatarSizeOptionIndex ?? 0] ?? 'SQUARE_720',
-        thumbnail_resolution:
-          THUMBNAIL_HEIGHT[_settings?.thumbnailResolutionOptionIndex ?? 0] ?? 'THUMBNAIL_720',
-      },
-      query: SEACH_DISCOVERY_QUERY,
-      headers: headersToAdd,
-    });
-
-    if (error) {
-      log('Failed to get home page:' + error.message);
-      return new VideoPager([], false, { params });
-    }
-
-    obj = response;
-  } catch (error) {
-    log('Exception in getHomePager:' + error);
-    return new VideoPager([], false, { params });
+  if (error) {
+    throwQueryError(error, 'Failed to get home page');
   }
 
   const results =
@@ -1230,31 +1212,21 @@ function getShortsPager(params, page) {
     'X-DM-Preferred-Country': getPreferredCountry(_settings?.preferredCountryOptionIndex),
   });
 
-  let obj;
+  const [error, obj] = executeGqlQuery(http, {
+    operationName: 'GetHomeFeed',
+    variables: {
+      thumbnailHeight: 'PORTRAIT_240',
+      channelLogoSize: 'SQUARE_240',
+      watchedVideoIds: [],
+      first: count,
+      personalizationOptOut: true,
+    },
+    query: GET_SHORTS_FEED_QUERY,
+    headers: headersToAdd,
+  });
 
-  try {
-    const [error, response] = executeGqlQuery(http, {
-      operationName: 'GetHomeFeed',
-      variables: {
-        thumbnailHeight: 'PORTRAIT_240',
-        channelLogoSize: 'SQUARE_240',
-        watchedVideoIds: [],
-        first: count,
-        personalizationOptOut: true,
-      },
-      query: GET_SHORTS_FEED_QUERY,
-      headers: headersToAdd,
-    });
-
-    if (error) {
-      log('Failed to get shorts feed:' + error.message);
-      return new VideoPager([], false, { params });
-    }
-
-    obj = response;
-  } catch (error) {
-    log('Exception in getShortsPager:' + error);
-    return new VideoPager([], false, { params });
+  if (error) {
+    throwQueryError(error, 'Failed to get shorts');
   }
 
   const results =
@@ -1332,8 +1304,7 @@ function getChannelContentsPager(url, page, type, order, filters) {
   });
 
   if (error) {
-    log('Failed to get channel contents:' + error.message);
-    return new ChannelVideoPager([], false, { url, type, order, page, filters }, getChannelContentsPager);
+    throwQueryError(error, 'Failed to get channel contents');
   }
 
   const channel = gqlResponse?.data?.channel as Channel;
@@ -1433,13 +1404,7 @@ function getSearchPagerAll(contextQuery): VideoPager {
   });
 
   if (error) {
-    // Don't use partial data when rate-limited - it returns discovery content, not search results
-    if (error.status?.includes('Maximum attempts')) {
-      log('Search rate limited: ' + error.status);
-      throw new ScriptException('Search temporarily unavailable - rate limited');
-    }
-    log('Failed to search: [' + error.code + '] ' + error.status);
-    return new VideoPager([], false);
+    throwSearchError(error);
   }
 
   const videoConnection = gqlResponse?.data?.search?.videos as VideoConnection;
@@ -1536,6 +1501,15 @@ function getSavedVideo(url, usePlatformAuth = false) {
 
   const video = video_details?.data?.video as Video;
 
+  // GraphQL reports query errors with HTTP 200, and data.video is null when the whole query failed.
+  if (video_details.errors) {
+    log(`Video details query errors (${id}): ${video_details.errors.map((error) => error.message).join(', ')}`);
+  }
+
+  if (!video) {
+    throw new ScriptException('Failed to get video details');
+  }
+
   const platformVideoDetails: PlatformVideoDetailsDef =
     SourceVideoToPlatformVideoDetailsDef(config.id, video, player_metadata);
 
@@ -1562,8 +1536,7 @@ function getSearchChannelPager(context) {
   });
 
   if (error) {
-    log('Failed to search channels:' + error.message);
-    return new SearchChannelPager([], false, { query: context.q }, context.page, getSearchChannelPager);
+    throwSearchError(error);
   }
 
   const results = searchResponse?.data?.search?.channels?.edges.map((edge) => {
@@ -1612,8 +1585,7 @@ function getChannelPlaylists(
   });
 
   if (error) {
-    log('Failed to get channel playlists:' + error.message);
-    return new PlaylistPager([], false);
+    throwQueryError(error, 'Failed to get channel playlists');
   }
 
   const channel = gqlResponse.data.channel as Channel;
@@ -1746,6 +1718,20 @@ function executeGqlQuery(httpClient, requestOptions) {
     
     return [errorInfo, null];
   }
+}
+
+function throwQueryError(error, failure: string): never {
+  log(`${failure}: [${error.code}] (${error.operationName}) ${error.status}`);
+  throw new ScriptException(`${failure}: ${error.status}`);
+}
+
+function throwSearchError(error): never {
+  if (error.status?.includes('Maximum attempts')) {
+    log(`Search rate limited: (${error.operationName}) ${error.status}`);
+    throw new ScriptException('Search temporarily unavailable - rate limited');
+  }
+
+  throwQueryError(error, 'Search failed');
 }
 
 function executeSearchQuery(httpClient, requestOptions) {

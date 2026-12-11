@@ -454,6 +454,7 @@
     "42": [
       "Fix: Home, videos, channels and playlists failing to load or coming back empty after a Dailymotion change;",
       "Fix: Search returning no results, or the same unrelated videos for every query;",
+      "Fix: Search, home, shorts, channels, channel videos and playlists, your playlists and videos show an error message when Dailymotion fails, instead of loading empty;",
       "Feature: Search inside a channel;",
       "Improvement: Stay logged in after the 3-hour Dailymotion session expires, on app versions that support it;",
       "Improvement: When the Dailymotion login can't be renewed, liked videos, favorites, recently watched, private playlists and the subscription and playlist imports show a message to log out and log in again, instead of coming back empty or failing with an HTTP error, on app versions that support it;"
